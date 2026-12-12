@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+node_modules/
+.npm-cache/
+.state/
+dist/
+coverage/
+*.log
+*.pem
+*.key
+*.pfx
+*keystore*.json
+*identity*.json
+*wallet*.json

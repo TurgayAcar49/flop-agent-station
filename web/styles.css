@@ -1,0 +1,22 @@
+:root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#0b101a;color:#e7edf8;--muted:#a1afc9;--edge:#26344c;--cyan:#65e8ed}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;grid-template-columns:235px minmax(0,1fr)}
+aside{padding:36px 24px;background:#101827;border-right:1px solid var(--edge);display:flex;flex-direction:column;gap:52px}
+a{color:var(--cyan);text-decoration:none}
+a:hover{text-decoration:underline}
+.brand{font-size:23px;font-weight:800;color:#fff}.brand span{color:var(--cyan)}.brand small{display:block;font-size:13px;font-weight:500;color:var(--muted);margin:3px 0 0 30px}
+nav{display:grid;gap:6px}nav a{padding:12px 14px;border-radius:8px;color:var(--muted)}nav a[aria-current=page]{background:#1a3344;color:var(--cyan)}
+.network,.overline{font-size:11px;font-weight:700;letter-spacing:.16em;color:var(--cyan)}.network{margin-top:auto}
+main{width:100%;max-width:1350px;padding:48px clamp(24px,6vw,90px);background:radial-gradient(ellipse at top right,#132644,transparent 60%)}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+h1{margin:8px 0;font-size:clamp(34px,5vw,56px);letter-spacing:-.045em}h2{font-size:18px;margin-top:0}
+button{font:inherit;background:#142238;color:var(--cyan);border:1px solid #3a6578;border-radius:8px;padding:10px 14px;cursor:pointer}
+button:disabled{cursor:default;opacity:.65}
+#status,p{color:var(--muted);line-height:1.6}#status{margin:16px 0 30px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:14px;margin-bottom:20px}
+article{background:#121d2e;border:1px solid var(--edge);border-radius:12px;padding:22px;overflow-wrap:anywhere}
+article p{margin:0}strong{display:block;font-size:26px;margin-top:10px;color:#f4f9ff}
+code{overflow-wrap:anywhere;color:var(--cyan)}
+.offer{margin-bottom:12px}.offer strong{font:600 14px ui-monospace,monospace;margin:0 0 8px}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
+@media(max-width:720px){body{display:block}aside{gap:20px;padding:18px;border-right:0;border-bottom:1px solid var(--edge)}nav{display:flex;flex-wrap:wrap;gap:4px}nav a{padding:7px 9px;font-size:14px}.network{display:none}main{padding-top:28px}}

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'">
+<title>FLOP Agent Station</title>
+<link rel="stylesheet" href="./styles.css">
+<script type="module" src="./app.mjs"></script>
+</head>
+<body>
+<aside>
+<a class="brand" href="#overview"><span aria-hidden="true">&#10022;</span> FLOP <small>Agent Station</small></a>
+<nav aria-label="Dashboard">
+<a href="#overview">Overview</a><a href="#faucet">Auto Faucet</a><a href="#playground">AI Playground</a><a href="#miners">Miner Explorer</a><a href="#vouchers">Voucher Tracker</a><a href="#settings">Settings</a>
+</nav>
+<div class="network">FLOP TESTNET</div>
+</aside>
+<main>
+<header><div><p class="overline">FLOP NETWORK / TESTNET</p><h1 id="title">Overview</h1></div><button id="refresh" type="button">Refresh snapshot</button></header>
+<p id="status" role="status">Loading snapshot...</p>
+<section id="content" aria-labelledby="title"></section>
+</main>
+</body>
+</html>
