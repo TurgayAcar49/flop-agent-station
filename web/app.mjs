@@ -107,11 +107,11 @@ export function render(page, snapshot, content) {
     } else {
       content.append(panel('Wallet eligibility', 'Check current faucet rules and wallet eligibility before signing.'));
     }
-    if (['refused', 'rate-limited', 'sdk-refused-before-post', 'outcome-unknown'].includes(claim?.status)) {
+    if (['refused', 'rate-limited', 'sdk-refused-before-post', 'outcome-unknown', 'queued'].includes(claim?.status)) {
       const details = [
         claim.status === 'sdk-refused-before-post' ? 'The SDK stopped before sending the claim.' : 'Status: ' + claim.status + '.',
         claim.httpStatus ? 'HTTP ' + claim.httpStatus + '.' : '',
-        claim.reason ? 'Reason: ' + claim.reason + '.' : 'The refusal reason was not retained.'
+        claim.reason ? 'Reason: ' + claim.reason + '.' : claim.status === 'refused' ? 'The refusal reason was not retained.' : ''
       ].filter(Boolean).join(' ');
       content.append(panel('Last claim attempt', details));
     }
@@ -308,6 +308,7 @@ if (typeof document !== 'undefined') {
               'signer-unavailable': 'Open this page in a browser with SubWallet enabled.',
               'configured-account-unavailable': 'Share the configured Testnet account in SubWallet.',
               'existing-claim': 'A claim record already exists. Check the existing transfer before sending another request.',
+              queued: 'The faucet queued the claim. Use the local status command to check the original receipt.',
               'outcome-unknown': 'The request may be pending. Keep the local record and verify the outcome before retrying.',
               'faucet-reported-finalized': 'The faucet reported finality. Verify the transfer on chain.',
               'transaction-reported': 'The faucet reported a transaction. Verify it on chain.'

@@ -385,3 +385,41 @@ test('automatic starter stops for emergency, prior claim, unverified rules or no
     limits: { starterRequiresZeroBalanceOrSpend: true, starterFlop: 1, starterRemainingFlop: '0' } }),
     balance: assert.fail }), 'starter-pool-unavailable');
 });
+
+test('faucet queue uses one signed POST and authenticates only the fixed read-only status route', async () => {
+  const { submitQueuedClaim, readQueuedClaim, claimOrigin } = await import('../src/claim-queue.mjs');
+  const receipt = '0x' + 'a'.repeat(32);
+  const sign = async message => {
+    assert.match(message.toString(), new RegExp(wallet + '\\|12$'));
+    return 'signed-fixture';
+  };
+  const chainInfo = async () => ({ network: 'testnet', genesisHash: genesis, asyncClaims: true });
+  const pending = await submitQueuedClaim({ address: wallet, nonce: '12', sign }, { chainInfo, now: () => now,
+    request: async (url, options) => {
+      assert.equal(url, claimOrigin + '/v1/testnet/agent-claims');
+      assert.equal(options.method, 'POST');
+      assert.equal(options.redirect, 'error');
+      assert.deepEqual(JSON.parse(options.body), { address: wallet, nonce: '12', signature: 'signed-fixture', async: true });
+      return Response.json({ success: false, status: 'pending', receipt }, { status: 202, headers: { 'retry-after': '300' } });
+    }
+  });
+  assert.equal(pending.status, 'queued');
+  assert.equal(pending.receipt, receipt);
+  assert.equal(Date.parse(pending.retryAt), now + 300000);
+  const current = await readQueuedClaim(receipt, { now: () => now, request: async (url, options) => {
+    assert.equal(url, claimOrigin + '/v1/testnet/agent-claims/status');
+    assert.equal(options.method, undefined);
+    assert.equal(options.headers.Authorization, 'Bearer ' + receipt);
+    assert.equal(options.redirect, 'error');
+    return Response.json({ success: true, status: 'finalized', txHash: tx });
+  } });
+  assert.equal(current.status, 'faucet-reported-finalized');
+  assert.equal(current.txHash, tx);
+  assert.equal(current.receipt, undefined);
+  const outage = await readQueuedClaim(receipt, { request: async () => new Response('', { status: 503 }) });
+  assert.equal(outage.status, 'queued');
+  assert.equal(outage.receipt, receipt);
+  assert.equal((await submitQueuedClaim({ address: wallet, nonce: '12', sign }, {
+    chainInfo: async () => ({ network: 'devnet' }), request: assert.fail
+  })).status, 'sdk-refused-before-post');
+});

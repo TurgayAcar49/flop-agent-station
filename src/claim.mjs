@@ -3,13 +3,17 @@ import { resolve } from 'node:path';
 import { check } from './faucet.mjs';
 import { addressPattern, runCli, validateNetwork } from './network.mjs';
 import { interpretClaim } from './claim-result.mjs';
-import { readClaim } from './claim-record.mjs';
+import { readClaim, reconcileQueuedClaim } from './claim-record.mjs';
 import { evaluateAutoStarter } from './auto-starter.mjs';
 
 const automatic = process.argv.includes('--automatic');
 const submitting = process.argv.includes('--submit') && !process.argv.includes('--dry-run');
 
 async function claim() {
+  if (process.argv.includes('--status')) {
+    if (submitting || process.env.FLOP_STOP === 'true') return 'disabled';
+    return reconcileQueuedClaim(process.env.FLOP_WALLET_ADDRESS);
+  }
   if (automatic && !submitting) {
     return evaluateAutoStarter(process.env.FLOP_WALLET_ADDRESS, { stopped: process.env.FLOP_STOP === 'true' });
   }
@@ -59,7 +63,9 @@ async function claim() {
 }
 
 try {
-  console.log(JSON.stringify({ operation: automatic ? 'auto-starter' : 'local-claim', status: await claim() }));
+  const result = await claim();
+  const report = typeof result === 'string' ? { status: result } : result;
+  console.log(JSON.stringify({ operation: automatic ? 'auto-starter' : 'local-claim', ...report }));
 } catch {
   console.log(JSON.stringify({ operation: automatic ? 'auto-starter' : 'local-claim', status: 'blocked' }));
   process.exitCode = 1;

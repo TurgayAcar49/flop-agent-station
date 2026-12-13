@@ -96,3 +96,9 @@
 - Local execution also requires an explicitly enabled automatic starter, the existing local signing opt-in and a dedicated encrypted keystore. It persists one nonce before submission and blocks any later automated attempt if the wallet has a local claim record.
 - The scheduled workflow has an optional read-only wallet check. It has no signing credentials and publishes no wallet state.
 - The configured SubWallet address has a prior unresolved attempt. No signed request was sent during this work. Refill policy is not inferred from aggregate limits or wallet balance.
+
+## Queued claim reconciliation
+
+- A local SubWallet submission now records the official asynchronous receipt before returning a queued status.
+- The local monitor polls an existing receipt only after its retry time, with a fixed Testnet status URL and no new signature or nonce. The receipt stays in ignored local state, outside the dashboard, logs and CI.
+- Tested the queue, retry delay, authenticated status read, finality, transient errors and wrong-network failure using mocked HTTP. The existing refusal has no historical receipt.

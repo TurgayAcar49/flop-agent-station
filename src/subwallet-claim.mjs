@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, rename, rmdir, writeFile } from 'node:fs/promises';
-import { claimTestnetAgentFunds, d10AgentClaimMessage } from '@flop-labs/sdk';
+import { d10AgentClaimMessage } from '@flop-labs/sdk';
 import { cryptoWaitReady, decodeAddress, ed25519Verify, sr25519Verify } from '@polkadot/util-crypto';
 import { check } from './faucet.mjs';
 import { addressPattern, validateNetwork } from './network.mjs';
 import { readClaim } from './claim-record.mjs';
-import { interpretClaim } from './claim-result.mjs';
+import { submitQueuedClaim } from './claim-queue.mjs';
 
 export async function verifyClaimSignature(message, address, supplied) {
   if (typeof supplied !== 'string' || !/^0x(?:[a-f0-9]{128}|0[01][a-f0-9]{128})$/i.test(supplied)) return false;
@@ -28,7 +28,7 @@ export async function verifyClaimSignature(message, address, supplied) {
 
 export function createSubWalletClaims({
   address, enabled, verifyNetwork = validateNetwork, availability = check,
-  previousClaim = readClaim, send = claimTestnetAgentFunds, now = Date.now
+  previousClaim = readClaim, send = submitQueuedClaim, now = Date.now
 }) {
   let challenge;
   let busy = false;
@@ -72,7 +72,7 @@ export function createSubWalletClaims({
       }
       try {
         if (await previousClaim(address)) return { status: 'existing-claim' };
-        // The fresh challenge binds the verified network. The SDK checks faucet identity again before POST.
+        // The fresh challenge binds the verified network. The transport checks faucet identity again before POST.
         const path = '.state/claim-' + address + '.json';
         const save = async record => {
           await writeFile(path + '.tmp', JSON.stringify(record) + '\n', { mode: 0o600 });
@@ -80,27 +80,16 @@ export function createSubWalletClaims({
         };
         await save({ address, nonce: current.nonce, status: 'outcome-unknown',
           retryAt: new Date(now() + 120000).toISOString(), source: 'subwallet' });
-        const result = await send(address, {
-          nonce: current.nonce, endpoint: 'https://faucet.flop.network', retryBusy: false, timeout: 12000,
+        const result = await send({
+          address, nonce: current.nonce,
           sign(message) {
             if (!Buffer.from(message).equals(current.message)) throw new Error('claim message changed');
             return payload.signature;
           }
         });
-        const httpStatus = Number.isInteger(result.status) && result.status >= 100 && result.status <= 599
-          ? result.status : undefined;
-        const report = interpretClaim({ success: result.success, body: {
-          network: 'testnet', address, nonce: result.nonce, tx_hash: result.txHash,
-          transfer: result.transferStatus, finalized: result.transferStatus === 'finalized',
-          retry_after_seconds: result.retryAfterSeconds, next_eligible_at: result.nextEligibleAt,
-          next_free_at: result.nextFreeAt,
-          code: result.status === 429 ? 'RATE_LIMITED' : result.outcome === 'refused' ? 'FAUCET_REFUSED' : undefined
-        } }, address, current.nonce, now());
-        const reason = typeof result.reason === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(result.reason)
-          ? result.reason : undefined;
-        const status = report.status === 'refused' && !httpStatus ? 'sdk-refused-before-post' : report.status;
-        await save({ ...report, status, source: 'subwallet', reason, httpStatus });
-        return { status, retryAt: report.retryAt, reason, httpStatus };
+        await save({ ...result, address, nonce: current.nonce, source: 'subwallet' });
+        const { status, retryAt, reason, httpStatus } = result;
+        return { status, retryAt, reason, httpStatus };
       } finally {
         await rmdir('.state/claim.lock');
       }

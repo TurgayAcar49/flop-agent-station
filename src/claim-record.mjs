@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, rmdir, writeFile } from 'node:fs/promises';
 import { addressPattern } from './network.mjs';
+import { readQueuedClaim, receiptPattern } from './claim-queue.mjs';
 
 const hashPattern = /^0x[0-9a-f]{64}$/i;
 
@@ -41,6 +42,31 @@ export async function recordClaimTransfer(address, input, verify) {
   }
 }
 
+export async function reconcileQueuedClaim(address, { poll = readQueuedClaim, now = Date.now } = {}) {
+  if (!addressPattern.test(address ?? '')) throw new Error('invalid-input');
+  await mkdir('.state', { recursive: true });
+  try {
+    await mkdir('.state/claim.lock');
+  } catch (error) {
+    if (error.code === 'EEXIST') return { status: 'claim-locked' };
+    throw error;
+  }
+  try {
+    const claim = await readClaim(address);
+    if (!claim || !receiptPattern.test(claim.receipt ?? '')) return { status: 'claim-receipt-unavailable' };
+    if (Date.parse(claim.retryAt) > now()) return { status: 'waiting', retryAt: claim.retryAt };
+    const result = await poll(claim.receipt);
+    const path = '.state/claim-' + address + '.json';
+    const record = { ...claim, ...result, receipt: result.receipt };
+    await writeFile(path + '.tmp', JSON.stringify(record) + '\n', { mode: 0o600 });
+    await rename(path + '.tmp', path);
+    const { status, retryAt, httpStatus, reason, txHash } = result;
+    return { status, retryAt, httpStatus, reason, txHash };
+  } finally {
+    await rmdir('.state/claim.lock');
+  }
+}
+
 export async function readClaimSummary(address) {
   const claim = await readClaim(address);
   if (!claim) return undefined;
@@ -55,7 +81,7 @@ export async function readClaimSummary(address) {
   } catch (error) {
     if (error.code !== 'ENOENT') return { status: 'record-unavailable' };
   }
-  const refusalStatuses = ['refused', 'rate-limited', 'sdk-refused-before-post', 'outcome-unknown'];
+  const refusalStatuses = ['refused', 'rate-limited', 'sdk-refused-before-post', 'outcome-unknown', 'queued'];
   if (refusalStatuses.includes(claim.status)) {
     return { status: claim.status,
       reason: typeof claim.reason === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(claim.reason) ? claim.reason : undefined,
