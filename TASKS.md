@@ -6,7 +6,12 @@
 - [x] Implement private read-only CLI balance checking and public mailbox listings.
 - [x] Prepare dashboard, CI and opt-in monitoring and Pages publishing.
 - [ ] Establish official wallet/DID eligibility and pending-claim preflight to enable unattended claims.
-- [ ] Verify a signed claim with an authorized dedicated wallet and independent finalized-chain evidence.
+- [x] Implement an independent finalized transfer verification command and exercise it against live Testnet data.
+- [ ] Verify a signed claim with an authorized dedicated wallet and link its proof to the claim record.
+- [x] Check signed miner offers against finalized Testnet state and an exact escrow ceiling.
+- [x] Support local SubWallet account sharing and attach transfer evidence to local claim records.
+- [ ] Validate SubWallet signing compatibility with the faucet's exact raw signature format.
 - [ ] Implement verified miner readiness, capped paid inference and payment settlement.
-- [ ] Implement voucher verification, history and wallet accounting.
-- [ ] Publish through an authorized GitHub repository and verify the deployed site.
+- [x] Display the local balance and most recent verified transfer on Voucher Tracker.
+- [ ] Integrate an authoritative voucher balance and complete wallet and settlement history.
+- [x] Publish the dashboard through GitHub Pages and verify the initial deployed site.

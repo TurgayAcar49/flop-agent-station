@@ -20,3 +20,7 @@ code{overflow-wrap:anywhere;color:var(--cyan)}
 .offer{margin-bottom:12px}.offer strong{font:600 14px ui-monospace,monospace;margin:0 0 8px}
 :focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
 @media(max-width:720px){body{display:block}aside{gap:20px;padding:18px;border-right:0;border-bottom:1px solid var(--edge)}nav{display:flex;flex-wrap:wrap;gap:4px}nav a{padding:7px 9px;font-size:14px}.network{display:none}main{padding-top:28px}}
+
+form{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px}
+form input{font:inherit;color:inherit;background:#0b101a;border:1px solid var(--edge);border-radius:6px;padding:8px;max-width:11rem}
+form [role=status]{flex-basis:100%}

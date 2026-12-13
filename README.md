@@ -22,7 +22,7 @@ npm test
 npm audit --audit-level=high
 ```
 
-For a local balance lookup, set FLOP_WALLET_ADDRESS in .env and run npm run balance. The result uses 18 decimal places and stays in the local terminal.
+For a local balance lookup, set FLOP_WALLET_ADDRESS in .env and run npm run balance. The CLI result uses 18 decimal places. The local dashboard shows the configured wallet free balance after refresh. The published snapshot contains only public network data.
 
 ## Local Testnet claim
 
@@ -36,9 +36,31 @@ Supply FLOP_KEY_PASSWORD to the shell through your password manager or another s
 
 The tool reconciles the same nonce after a refused, rate-limited or ambiguous response and stops signing once the faucet reports finality. It has no automated refill path. Preserve the per-wallet state file and reconcile any in-flight claim before using another client or installation. The state records faucet-reported finality without independently proving the transaction.
 
+## Verify a finalized transfer
+
+Find the block number, transaction hash, sender, recipient and amount in the [Testnet explorer](https://testnet.flopscan.io/). Pass the expected amount in raw units, where 1 FLOP is 1000000000000000000 raw units. When the local wallet address is configured, the recipient flag is optional.
+
+```sh
+npm run verify-transfer -- --block BLOCK --tx TX_HASH --sender SENDER --recipient RECIPIENT --raw-amount 1000000000000000000
+```
+
+The command queries the official Testnet RPC, checks the pinned genesis and finalized height, then matches a successful extrinsic and transfer event in the same execution phase. The supplied sender, recipient and amount must all match. The command uses public chain data and does not submit a transaction.
+
+For a recorded faucet claim, run the verifier with --claim, --block, --sender and --raw-amount. The command reads the expected transaction hash and recipient from the local claim record, then saves any matching transfer proof for that nonce. The faucet protocol supplies no authenticated request-to-transaction binding. This proof confirms the reported transfer on chain.
+
+On the local **Auto Faucet** page, **Connect SubWallet** opens the extension's account-sharing prompt in a browser with SubWallet enabled. The shared accounts stay in memory on that page. Browser signing is pending compatible signer verification.
+
+## Check a signed miner offer
+
+In the local Miner Explorer, enter an escrow ceiling and select Verify signed offer. The same read-only check is also available from the CLI using a miner account, model hash and precision from Miner Explorer. Supply a maximum acceptable minimum escrow in FLOP. The command checks signed terms against finalized Testnet state through the official SDK. Endpoint readiness and transaction fees require separate checks before funding.
+
+```sh
+npm run verify-offers -- --miner MINER --model-hash MODEL_HASH --precision 2 --max-flop 20
+```
+
 ## Scope
 
-Wallet or DID eligibility and queue position are unavailable through the verified public reads. The remote workflow performs public monitoring only. Paid inference, settlement verification, receipt history and voucher accounting remain unavailable. Mailbox entries are advertised terms. A miner signature and live endpoint need independent verification before funding.
+Wallet or DID eligibility and queue position are unavailable through the verified public reads. The remote workflow performs public monitoring only. Paid inference, automated settlement verification, receipt history and voucher accounting remain unavailable. Mailbox entries are advertised terms. A miner signature and live endpoint need independent verification before funding.
 
 The public limits and some documentation currently disagree on the wallet cap. The tool displays documented schema fields for global monitoring and leaves wallet policy enforcement to the official faucet. Voucher data cannot establish any entitlement to Mainnet rewards.
 

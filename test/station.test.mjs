@@ -113,3 +113,129 @@ test('workflow pins actions and only deploys without signing secrets', async () 
   assert.match(monitor, /FLOP_STOP != 'true'/);
   assert.match(monitor, /cancel-in-progress: false/);
 });
+
+test('wallet balance requires the configured address and omits it from the response', async () => {
+  const { readBalance } = await import('../src/wallet-balance.mjs');
+  const verify = async () => {};
+  const body = { address: wallet, free: '10000000000000000000', total: '10000000000000000000',
+    reserved: '0', frozen: '0' };
+  const cli = async args => {
+    assert.deepEqual(args, ['balance', wallet]);
+    return { success: true, body };
+  };
+  const balance = await readBalance(wallet, { verify, cli });
+  assert.equal(formatRaw(balance.free), '10');
+  assert.equal(balance.address, undefined);
+  await assert.rejects(readBalance(wallet, { verify, cli: async () => ({
+    success: true, body: { ...body, address: 'incorrect' }
+  }) }), /invalid balance/);
+});
+
+test('overview renders the free balance from the local server without fabricating a fallback', () => {
+  const make = tag => ({ tag, children: [], append(...items) { this.children.push(...items); },
+    replaceChildren() { this.children.length = 0; } });
+  globalThis.document = { createElement: make };
+  try {
+    const target = make('section');
+    render('overview', { localWallet: { free: '10000000000000000000' } }, target);
+    assert.equal(target.children[0].children[2].children[1].textContent, '10 FLOP');
+    render('overview', { localWallet: { status: 'unavailable' } }, target);
+    assert.equal(target.children[0].children[2].children[1].textContent, 'Unavailable');
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+test('a finalized transfer is tied to the successful extrinsic and exact participants and amount', async () => {
+  const { findTransfer } = await import('../src/transfer-proof.mjs');
+  const input = { txHash: tx, sender: 'sender-key', recipient: 'wallet-key', amount: '1000000000000000000' };
+  const transfer = { index: 1, type: 'balances.Transfer', sender: input.sender,
+    recipient: input.recipient, amount: input.amount };
+  const success = { index: 1, type: 'system.ExtrinsicSuccess' };
+  const block = { extrinsics: [genesis, tx], events: [transfer, success] };
+  assert.equal(findTransfer(block, input), 'verified');
+  assert.equal(findTransfer(block, { ...input, sender: 'wrong-sender' }), 'transfer-absent');
+  assert.equal(findTransfer(block, { ...input, recipient: 'wrong-wallet' }), 'transfer-absent');
+  assert.equal(findTransfer(block, { ...input, amount: '2' }), 'transfer-absent');
+  assert.equal(findTransfer({ ...block, events: [{ ...transfer, index: 0 }, success] }, input), 'transfer-absent');
+  assert.equal(findTransfer({ ...block, events: [transfer, { ...success, type: 'system.ExtrinsicFailed' }] }, input),
+    'execution-unverified');
+  assert.equal(findTransfer(block, { ...input, txHash: '0x' + 'f'.repeat(64) }), 'transaction-absent');
+});
+
+test('transfer verification rejects another genesis and blocks above the finalized head', async () => {
+  const { verifyTransfer } = await import('../src/transfer-proof.mjs');
+  await assert.rejects(verifyTransfer({ genesisHash: { toHex: () => tx } }, {}), /invalid-network/);
+  const chain = {
+    getFinalizedHead: async () => tx,
+    getHeader: async () => ({ number: { toBigInt: () => 10n } })
+  };
+  const api = { genesisHash: { toHex: () => genesis }, rpc: { chain } };
+  assert.deepEqual(await verifyTransfer(api, { block: '11' }), { status: 'not-finalized' });
+});
+
+test('SubWallet connection lists only SS58 accounts and requires extension availability', async () => {
+  const { listSubWalletAccounts } = await import('../web/app.mjs');
+  const provider = { 'subwallet-js': { async enable(name) {
+    assert.equal(name, 'FLOP Agent Station');
+    return { accounts: { get: async () => [
+      { address: wallet }, { address: '0x' + 'd'.repeat(40) }, { address: wallet }, null
+    ] } };
+  } } };
+  assert.deepEqual(await listSubWalletAccounts(provider), [wallet]);
+  await assert.rejects(listSubWalletAccounts({}), /extension unavailable/);
+});
+
+test('claim transfer proof is persisted against the recorded hash and nonce', async () => {
+  const { mkdtemp, mkdir, writeFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { execFileSync } = await import('node:child_process');
+  const temp = await mkdtemp(join(tmpdir(), 'flop-claim-test-'));
+  const moduleUrl = new URL('../src/claim-record.mjs', import.meta.url).href;
+  const record = { address: wallet, nonce: '1', txHash: tx, retryAt: iso };
+  const file = '.state/claim-' + wallet + '.json';
+  try {
+    await mkdir(join(temp, '.state'));
+    await writeFile(join(temp, file), JSON.stringify(record));
+    execFileSync(process.execPath, ['--input-type=module', '--eval', [
+      "import assert from 'node:assert/strict';",
+      "import { writeFile } from 'node:fs/promises';",
+      'const { recordClaimTransfer, readClaimSummary } = await import(' + JSON.stringify(moduleUrl) + ');',
+      'const claim = ' + JSON.stringify(record) + ';',
+      "assert.equal((await readClaimSummary(claim.address)).status,'awaiting-transfer-verification');",
+      "await recordClaimTransfer(claim.address, { block:'12' }, async input => {",
+      "  assert.equal(input.txHash, claim.txHash); assert.equal(input.recipient, claim.address);",
+      "  return { status:'verified', block:input.block, txHash:input.txHash };",
+      "});",
+      "assert.equal((await readClaimSummary(claim.address)).status,'reported-transfer-verified');",
+      'await writeFile(' + JSON.stringify(file) + ', JSON.stringify({...claim, nonce:"2"}));',
+      "assert.equal((await readClaimSummary(claim.address)).status,'awaiting-transfer-verification');"
+    ].join('\n')], { cwd: temp, stdio: 'pipe' });
+  } finally {
+    const { unlink, rmdir } = await import('node:fs/promises');
+    await unlink(join(temp, file)).catch(() => {});
+    await unlink(join(temp, '.state', 'claim-transfer-' + wallet + '.json')).catch(() => {});
+    await rmdir(join(temp, '.state'));
+    await rmdir(temp);
+  }
+});
+
+test('signed miner offer verification enforces exact escrow ceiling and expiry', async () => {
+  const { inspectOffers, mailbox } = await import('../src/offer-verification.mjs');
+  const input = { miner: wallet, modelHash: tx, precision: '2', maxFlop: '1.000000000000000001' };
+  const body = { finalizedBlock: '13', finalizedHash: genesis, offers: [{
+    offer: { miner: wallet, modelHash: tx, precision: 2, minEscrow: '1000000000000000001', expiry: '14' },
+    minerSignature: '0x' + 'a'.repeat(128)
+  }] };
+  const read = async query => {
+    assert.equal(query.indexerUrl, mailbox);
+    return body;
+  };
+  assert.equal((await inspectOffers(input, read)).status, 'signed-offers-verified');
+  await assert.rejects(inspectOffers({ ...input, maxFlop: '1' }, read), /invalid-offer-result/);
+  body.offers[0].offer.expiry = '13';
+  await assert.rejects(inspectOffers(input, read), /invalid-offer-result/);
+  body.offers = [];
+  assert.equal((await inspectOffers(input, read)).status, 'no-matching-offers');
+});

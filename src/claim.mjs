@@ -1,8 +1,9 @@
-import { mkdir, readFile, writeFile, rename, rmdir } from 'node:fs/promises';
+import { mkdir, writeFile, rename, rmdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { check } from './faucet.mjs';
 import { addressPattern, runCli, validateNetwork } from './network.mjs';
 import { interpretClaim } from './claim-result.mjs';
+import { readClaim } from './claim-record.mjs';
 
 async function claim() {
   if (process.env.FLOP_STOP !== 'false' || process.env.FLOP_ENABLE_LOCAL_CLAIM !== 'true' ||
@@ -20,14 +21,7 @@ async function claim() {
   }
   try {
     const path = '.state/claim-' + address + '.json';
-    let previous;
-    try {
-      previous = JSON.parse(await readFile(path, 'utf8'));
-      if (previous.address !== address || !/^\d{1,19}$/.test(previous.nonce) ||
-          !Number.isFinite(Date.parse(previous.retryAt))) throw new Error('invalid-claim-state');
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-    }
+    const previous = await readClaim(address);
     if (previous?.status === 'faucet-reported-finalized') return previous.status;
     if (previous && Date.parse(previous.retryAt) > Date.now()) return 'waiting';
     const limits = await check();
