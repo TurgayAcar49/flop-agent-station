@@ -423,3 +423,19 @@ test('faucet queue uses one signed POST and authenticates only the fixed read-on
     chainInfo: async () => ({ network: 'devnet' }), request: assert.fail
   })).status, 'sdk-refused-before-post');
 });
+
+test('automatic starter encrypted keystore authenticates only its configured account', async () => {
+  const { Keyring } = await import('@polkadot/keyring');
+  const { cryptoWaitReady, ed25519Verify, decodeAddress } = await import('@polkadot/util-crypto');
+  const { withKeystoreSigner } = await import('../src/keystore-signer.mjs');
+  await cryptoWaitReady();
+  const pair = new Keyring({ type: 'ed25519', ss58Format: 42 }).addFromSeed(new Uint8Array(32).fill(3));
+  const password = 'fixture test password';
+  const json = pair.toJson(password);
+  const message = Buffer.from('one Testnet faucet fixture');
+  const signature = await withKeystoreSigner(json, pair.address, password, sign => sign(message));
+  assert.ok(ed25519Verify(message, Buffer.from(signature.slice(2), 'hex'), decodeAddress(pair.address)));
+  await assert.rejects(withKeystoreSigner(json, wallet, password, assert.fail), /wallet-mismatch/);
+  await assert.rejects(withKeystoreSigner(pair.toJson(), pair.address, password, assert.fail), /encrypted-keystore-required/);
+  await assert.rejects(withKeystoreSigner(json, pair.address, 'wrong', assert.fail));
+});

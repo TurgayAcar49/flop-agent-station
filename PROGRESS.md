@@ -102,3 +102,9 @@
 - A local SubWallet submission now records the official asynchronous receipt before returning a queued status.
 - The local monitor polls an existing receipt only after its retry time, with a fixed Testnet status URL and no new signature or nonce. The receipt stays in ignored local state, outside the dashboard, logs and CI.
 - Tested the queue, retry delay, authenticated status read, finality, transient errors and wrong-network failure using mocked HTTP. The existing refusal has no historical receipt.
+
+## Automated starter receipts
+
+- The opt-in local starter decrypts only a configured encrypted Ed25519 or Sr25519 keystore, checks that it belongs to the configured wallet and signs only the exact D10 message. It locks the key before any POST.
+- The same queue transport and retry-aware receipt reconciliation now cover local automatic and SubWallet claims. Automatic execution stops for any existing local claim record.
+- Test fixtures verify encryption, wallet binding and rejection of a wrong password. No live claim is authorized for the existing wallet.

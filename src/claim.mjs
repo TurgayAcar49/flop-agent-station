@@ -1,4 +1,4 @@
-import { mkdir, writeFile, rename, rmdir } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile, rename, rmdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { check } from './faucet.mjs';
 import { addressPattern, runCli, validateNetwork } from './network.mjs';
@@ -38,7 +38,7 @@ async function claim() {
       const readiness = await evaluateAutoStarter(address, { previousClaim: async () => previous });
       if (readiness !== 'starter-candidate') return readiness;
     }
-    if (previous?.source === 'subwallet') return 'existing-subwallet-claim';
+    if (['subwallet', 'auto-starter'].includes(previous?.source)) return 'existing-receipt-claim';
     if (previous?.status === 'faucet-reported-finalized') return previous.status;
     if (previous && Date.parse(previous.retryAt) > Date.now()) return 'waiting';
     if (!automatic) {
@@ -51,7 +51,32 @@ async function claim() {
       await writeFile(path + '.tmp', JSON.stringify(record) + '\n', { mode: 0o600 });
       await rename(path + '.tmp', path);
     };
-    await save({ address, nonce, status: 'outcome-unknown', retryAt: new Date(Date.now() + 120000).toISOString() });
+    const rawRecord = { address, nonce, status: 'outcome-unknown',
+      retryAt: new Date(Date.now() + 120000).toISOString() };
+    if (automatic) {
+      const keyPath = resolve(key);
+      const info = await stat(keyPath);
+      if (!info.isFile() || info.size > 65536) return 'invalid-keystore';
+      const json = JSON.parse(await readFile(keyPath, 'utf8'));
+      const { withKeystoreSigner } = await import('./keystore-signer.mjs');
+      const { submitQueuedClaim } = await import('./claim-queue.mjs');
+      const { d10AgentClaimMessage } = await import('@flop-labs/sdk');
+      const message = Buffer.from(d10AgentClaimMessage(address, nonce));
+      const signature = await withKeystoreSigner(json, address, password, sign => sign(message));
+      const source = 'auto-starter';
+      await save({ ...rawRecord, source });
+      const result = await submitQueuedClaim({
+        address, nonce,
+        sign(expected) {
+          if (!Buffer.from(expected).equals(message)) throw new Error('claim message changed');
+          return signature;
+        }
+      });
+      await save({ ...result, address, nonce, source });
+      const { status, retryAt, reason, httpStatus, txHash } = result;
+      return { status, retryAt, reason, httpStatus, txHash };
+    }
+    await save(rawRecord);
     const result = await runCli(['--keystore', resolve(key), '--password-env', 'FLOP_KEY_PASSWORD',
       'faucet', 'request', address, '--endpoint', 'https://faucet.flop.network', '--nonce', nonce], password);
     const report = interpretClaim(result, address, nonce);
