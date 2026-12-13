@@ -5,7 +5,9 @@
 - [x] Implement explicit local claim submission and same-nonce reconciliation.
 - [x] Implement private read-only CLI balance checking and public mailbox listings.
 - [x] Prepare dashboard, CI and opt-in monitoring and Pages publishing.
-- [ ] Establish official wallet/DID eligibility and pending-claim preflight to enable unattended claims.
+- [x] Add local single-attempt automatic starter preflight and explicit keystore opt-in.
+- [x] Wire optional read-only wallet preflight into the scheduled workflow.
+- [ ] Verify an eligible signed starter attempt and establish official wallet/DID and pending-claim checks for unattended refills and cloud signing.
 - [x] Implement an independent finalized transfer verification command and exercise it against live Testnet data.
 - [ ] Verify a signed claim with an authorized dedicated wallet and link its proof to the claim record.
 - [x] Check signed miner offers against finalized Testnet state and an exact escrow ceiling.

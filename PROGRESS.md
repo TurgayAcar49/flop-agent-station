@@ -89,3 +89,10 @@
 - Added the official Testnet gateway catalog and matched model names by registered hash and precision. The parser discards ambiguous labels.
 - The live gateway listed 10 model identities. The mailbox returned 100 offers in a sampled page, with no verified venue in that sample. A signed offer alone cannot authorize a payment.
 - Paid inference remains gated on a suitable signed offer, a verified live miner endpoint and an enforceable fee and escrow boundary.
+
+## Automatic starter engine
+
+- Added a dry-by-default local and CI preflight for public opening, starter pool budget and zero free-plus-reserved wallet balance. It yields a candidate, not an eligibility guarantee.
+- Local execution also requires an explicitly enabled automatic starter, the existing local signing opt-in and a dedicated encrypted keystore. It persists one nonce before submission and blocks any later automated attempt if the wallet has a local claim record.
+- The scheduled workflow has an optional read-only wallet check. It has no signing credentials and publishes no wallet state.
+- The configured SubWallet address has a prior unresolved attempt. No signed request was sent during this work. Refill policy is not inferred from aggregate limits or wallet balance.

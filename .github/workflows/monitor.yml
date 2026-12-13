@@ -28,6 +28,15 @@ jobs:
           key: monitor-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: monitor-v1-
       - run: npm run monitor
+      - name: Install dependencies for optional wallet preflight
+        if: vars.FLOP_MONITOR_WALLET != ''
+        run: npm ci --ignore-scripts
+      - name: Check starter conditions without signing
+        if: vars.FLOP_MONITOR_WALLET != ''
+        continue-on-error: true
+        env:
+          FLOP_WALLET_ADDRESS: ${{ vars.FLOP_MONITOR_WALLET }}
+        run: npm run auto-faucet
       - run: npm run build -- --live
       - if: vars.PUBLISH_DASHBOARD == 'true'
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa

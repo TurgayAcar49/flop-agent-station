@@ -19,6 +19,10 @@ function summarizeEvent({ phase, event }) {
   if (!phase.isApplyExtrinsic) return { index: -1 };
   const index = phase.asApplyExtrinsic.toNumber();
   const type = event.section + '.' + event.method;
+  if (type === 'transactionPayment.TransactionFeePaid') {
+    const [payer, actualFee] = event.data;
+    return { index, type, payer: payer.toHex(), actualFee: actualFee.toString() };
+  }
   if (type !== 'balances.Transfer') return { index, type };
   const [sender, recipient, amount] = event.data;
   return { index, type, sender: sender.toHex(), recipient: recipient.toHex(), amount: amount.toString() };
@@ -37,11 +41,16 @@ export async function verifyTransfer(api, input) {
   if (signedBlock.block.header.number.toString() !== block) throw new Error('invalid-block');
   const events = await historical.query.system.events();
   const key = address => api.registry.createType('AccountId', address).toHex();
+  const extrinsics = signedBlock.block.extrinsics.map(extrinsic => extrinsic.hash.toHex());
+  const evidence = events.map(summarizeEvent);
   const status = findTransfer({
-    extrinsics: signedBlock.block.extrinsics.map(extrinsic => extrinsic.hash.toHex()),
-    events: events.map(summarizeEvent)
+    extrinsics,
+    events: evidence
   }, { txHash, amount, sender: key(sender), recipient: key(recipient) });
-  return { status, block, blockHash: blockHash.toHex(), txHash };
+  const index = extrinsics.findIndex(extrinsic => extrinsic.toLowerCase() === txHash.toLowerCase());
+  const fee = evidence.find(event => event.index === index && event.type === 'transactionPayment.TransactionFeePaid' &&
+    event.payer === key(sender));
+  return { status, block, blockHash: blockHash.toHex(), txHash, actualFeeRaw: fee?.actualFee };
 }
 
 export async function readFinalizedTransfer(input) {

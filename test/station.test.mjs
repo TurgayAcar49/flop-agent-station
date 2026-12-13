@@ -326,3 +326,62 @@ test('gateway model catalog requires exact identities and drops ambiguous names'
     [{ id: valid.id, modelHash: tx, precision: 2 }]);
   assert.deepEqual(parseModelCatalog({ data: [valid, { ...valid, id: 'other/model' }] }), []);
 });
+
+test('finds the first finalized block where the draft nonce was consumed', async () => {
+  const { locateNonceBlock } = await import('../src/verify-self-transfer.mjs');
+  const nonceAt = async block => block < 123n ? 0n : 1n;
+  assert.equal(await locateNonceBlock(100n, 140n, 0n, nonceAt), 123n);
+  assert.equal(await locateNonceBlock(100n, 122n, 0n, nonceAt), undefined);
+});
+
+test('finalized transfer proof returns the fee for the matching extrinsic and payer', async () => {
+  const { verifyTransfer } = await import('../src/transfer-proof.mjs');
+  const account = '0x' + '1'.repeat(64);
+  const addressCodec = { toHex: () => account };
+  const number = value => ({ toString: () => String(value), toBigInt: () => BigInt(value) });
+  const phase = index => ({ isApplyExtrinsic: true, asApplyExtrinsic: { toNumber: () => index } });
+  const event = (index, section, method, data = []) => ({ phase: phase(index), event: { section, method, data } });
+  const blockHash = { toHex: () => genesis };
+  const events = [
+    event(0, 'transactionPayment', 'TransactionFeePaid', [addressCodec, number(99)]),
+    event(1, 'transactionPayment', 'TransactionFeePaid', [{ toHex: () => tx }, number(88)]),
+    event(1, 'transactionPayment', 'TransactionFeePaid', [addressCodec, number(24)]),
+    event(1, 'balances', 'Transfer', [addressCodec, addressCodec, number(100)]),
+    event(1, 'system', 'ExtrinsicSuccess')
+  ];
+  const api = {
+    genesisHash: blockHash,
+    registry: { createType: () => addressCodec },
+    rpc: { chain: {
+      getFinalizedHead: async () => blockHash,
+      getHeader: async () => ({ number: number(15) }),
+      getBlockHash: async () => blockHash,
+      getBlock: async () => ({ block: { header: { number: number(12) },
+        extrinsics: [{ hash: blockHash }, { hash: { toHex: () => tx } }] } })
+    } },
+    at: async () => ({ query: { system: { events: async () => events } } })
+  };
+  const proof = await verifyTransfer(api, { block: '12', sender: wallet, recipient: wallet, amount: '100', txHash: tx });
+  assert.equal(proof.status, 'verified');
+  assert.equal(proof.actualFeeRaw, '24');
+});
+
+test('automatic starter stops for emergency, prior claim, unverified rules or nonzero balance', async () => {
+  const { evaluateAutoStarter } = await import('../src/auto-starter.mjs');
+  const ready = {
+    previousClaim: async () => undefined,
+    availability: async () => ({ status: 'open', limits: { starterRequiresZeroBalanceOrSpend: true, starterFlop: 1, starterRemainingFlop: '100' } }),
+    balance: async () => ({ free: '0', reserved: '0' })
+  };
+  assert.equal(await evaluateAutoStarter(wallet, ready), 'starter-candidate');
+  assert.equal(await evaluateAutoStarter(wallet, { stopped: true, previousClaim: assert.fail }), 'stopped');
+  assert.equal(await evaluateAutoStarter(wallet, { ...ready, previousClaim: async () => ({}),
+    availability: assert.fail }), 'existing-claim');
+  assert.equal(await evaluateAutoStarter(wallet, { ...ready, availability: async () => ({ status: 'open' }),
+    balance: assert.fail }), 'starter-policy-unverified');
+  assert.equal(await evaluateAutoStarter(wallet, { ...ready, balance: async () => ({ free: '0', reserved: '1' }) }),
+    'qualifying-spend-unverified');
+  assert.equal(await evaluateAutoStarter(wallet, { ...ready, availability: async () => ({ status: 'open',
+    limits: { starterRequiresZeroBalanceOrSpend: true, starterFlop: 1, starterRemainingFlop: '0' } }),
+    balance: assert.fail }), 'starter-pool-unavailable');
+});

@@ -34,6 +34,8 @@ export function parseLimits(body, now = Date.now()) {
     pendingGrants: faucet.pendingGrants, remainingFlop: cap.remainingFlop,
     nextCapacityAt: cap.nextFreeAt, cooldownSeconds: agent.cooldownSeconds,
     starterFlop: agent.grantFlop, refillFlop: agent.refillFlop,
+    starterRemainingFlop: amount(agent.pools?.ordinaryStarter?.remainingFlop)
+      ? agent.pools.ordinaryStarter.remainingFlop : undefined,
     starterRequiresZeroBalanceOrSpend: agent.starterRequiresZeroBalanceOrSpend === true,
     minimumRefillSpendFlop: agent.minimumRefillSpendFlop
   };

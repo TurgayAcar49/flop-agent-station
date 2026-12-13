@@ -58,9 +58,17 @@ In the local Miner Explorer, enter an escrow ceiling and select Verify signed of
 npm run verify-offers -- --miner MINER --model-hash MODEL_HASH --precision 2 --max-flop 20
 ```
 
+## Automatic starter preflight
+
+Run npm run auto-faucet for a read-only preflight. A starter candidate has no local claim record, a zero free-plus-reserved Testnet balance and an open starter pool. The faucet makes the final eligibility decision. Funded wallets and refills require qualifying spend evidence.
+
+To allow a single local automatic starter attempt, configure the dedicated encrypted Testnet keystore as described above and set FLOP_ENABLE_AUTO_STARTER=true in addition to the local claim opt-in. A trusted local scheduler can run npm run auto-faucet -- --submit. The engine preserves the claim record before making the request and blocks a second automated attempt for that wallet. Leave the record in place to reconcile a pending or uncertain result.
+
+The scheduled GitHub workflow is read-only. A repository owner can optionally set FLOP_MONITOR_WALLET to a public SS58 address for a preflight status in Actions logs. A hosted runner does not have local claim history, so a candidate result there gives no indication of pending claims. The default leaves wallet data local.
+
 ## Scope
 
-Wallet or DID eligibility and queue position are unavailable through the verified public reads. The remote workflow performs public monitoring only. Paid inference, automated settlement verification, receipt history and voucher accounting remain unavailable. Mailbox entries are advertised terms. A miner signature and live endpoint need independent verification before funding.
+Wallet or DID eligibility and queue position are unavailable through the verified public reads. The remote workflow performs public monitoring and optional read-only starter preflight. Paid inference, automated settlement verification, receipt history and voucher accounting remain unavailable. Mailbox entries are advertised terms. A miner signature and live endpoint need independent verification before funding.
 
 The public limits and some documentation currently disagree on the wallet cap. The tool displays documented schema fields for global monitoring and leaves wallet policy enforcement to the official faucet. Voucher data cannot establish any entitlement to Mainnet rewards.
 
