@@ -48,7 +48,7 @@ The command queries the official Testnet RPC, checks the pinned genesis and fina
 
 For a recorded faucet claim, run the verifier with --claim, --block, --sender and --raw-amount. The command reads the expected transaction hash and recipient from the local claim record, then saves any matching transfer proof for that nonce. The faucet protocol supplies no authenticated request-to-transaction binding. This proof confirms the reported transfer on chain.
 
-On the local **Auto Faucet** page, **Connect SubWallet** opens the extension's account-sharing prompt in a browser with SubWallet enabled. The shared accounts stay in memory on that page. Browser signing is pending compatible signer verification.
+On the local **Auto Faucet** page, **Connect SubWallet** opens the extension's account-sharing prompt in a browser with SubWallet enabled. The shared accounts stay in memory on that page. To enable the manual browser claim, set FLOP_ENABLE_SUBWALLET_CLAIM=true locally, restart the server, and select **Sign Testnet faucet claim**. Review the FLOP Testnet faucet message in SubWallet. The server verifies either the exact official SDK message or the standard Substrate bytes envelope around that message. It forwards the original matching extension signature unchanged, as the official faucet web client does. An existing or ambiguous claim record blocks a new nonce. Stop the signing interface with FLOP_STOP=true and restart the server. Signing is unavailable in the static Pages deployment and in CI.
 
 ## Check a signed miner offer
 

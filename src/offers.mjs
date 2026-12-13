@@ -13,7 +13,8 @@ export function parseOffers(body) {
         typeof offer.expiry !== 'string' || !rawAmount.test(offer.expiry) ||
         !/^0x[0-9a-f]{128}$/i.test(row.minerSignature)) return [];
     const { miner, modelHash, precision, minEscrow, expiry } = offer;
-    return [{ miner, modelHash, precision, minEscrow, expiry }];
+    return [{ miner, modelHash, precision, minEscrow, expiry,
+      directoryVenueVerified: row.venueVerified === true && row.venue != null }];
   });
 }
 

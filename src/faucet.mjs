@@ -34,6 +34,7 @@ export function parseLimits(body, now = Date.now()) {
     pendingGrants: faucet.pendingGrants, remainingFlop: cap.remainingFlop,
     nextCapacityAt: cap.nextFreeAt, cooldownSeconds: agent.cooldownSeconds,
     starterFlop: agent.grantFlop, refillFlop: agent.refillFlop,
+    starterRequiresZeroBalanceOrSpend: agent.starterRequiresZeroBalanceOrSpend === true,
     minimumRefillSpendFlop: agent.minimumRefillSpendFlop
   };
 }

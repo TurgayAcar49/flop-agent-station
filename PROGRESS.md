@@ -53,3 +53,39 @@
 - Fixed cross-site navigation to the local dashboard while protecting localhost-only data endpoints.
 - Added a budgeted, read-only signed offer check in local Miner Explorer and displayed the latest verified incoming transfer in Voucher Tracker.
 - Unattended claims still lack a verified wallet-specific preflight. The application does not enable paid inference without a verified endpoint and an enforceable spending boundary, or show voucher amounts without an authoritative source.
+
+## Manual SubWallet faucet claim
+
+- Added an opt-in localhost sign-and-submit flow using the official SDK message and faucet endpoint. The signing key remains in SubWallet.
+- Verified raw and wrapped signature behavior with deterministic test fixtures. A cancelled or incompatible signature sends no claim.
+- The local deployment reached the ready signing challenge without broadcasting. The live extension approval and faucet outcome remain pending.
+
+## SubWallet wrapped message compatibility
+
+- The official Testnet faucet web client calls signRaw with type bytes and forwards the returned extension signature unchanged.
+- The local verifier now checks the exact D10 message in both direct and standard Substrate-wrapped form. Only the bound wallet signature can reach the official SDK, with its original encoding intact.
+- Earlier signed challenges were not submitted. A fresh extension approval is needed.
+
+## Live SubWallet submission
+
+- The first persisted SubWallet attempt returned an SDK refusal with no transaction hash. The older projection discarded the HTTP status, so it cannot prove the POST reached the faucet. No transfer could be verified for that attempt.
+- Subsequent responses preserve a sanitized faucet reason code. Browser and local diagnostic output contain no wallet signatures.
+- A mocked end-to-end test verified that the wrapped sr25519 signature reaches the SDK unchanged, the attempt is recorded before submission, and a consumed challenge cannot be replayed.
+
+## Faucet eligibility diagnosis
+
+- The official faucet reported a 0.425 FLOP qualifying finalized spend threshold. The configured wallet had 10 free Testnet FLOP and no reserved balance, so it does not qualify through the zero-balance starter condition.
+- No authoritative account-level qualifying spend result or historical refusal code was available.
+- The local panel now shows the current rule, the last attempted claim state, and available HTTP status and reason codes. The response mapper distinguishes a local SDK refusal before POST from an upstream HTTP refusal. Existing unresolved records prevent an unnecessary new claim.
+
+## Indexed wallet history and inference preview
+
+- The official FLOPScan compute-channel query for the configured agent returned zero direct channels, and its account endpoint reported zero indexed transactions and nonce zero. This does not establish absence of payments attributed through another account.
+- Added localhost-only indexed history and an inference budget preview. It requires an explicit fee reserve and checks that the remaining escrow fits a verified signed offer and the total budget fits the wallet balance.
+- The reserve is user-provided, not a chain fee quote. Endpoint readiness, exact fee estimates and signer integration are still needed before any paid execution.
+
+## Model catalog and endpoint evidence
+
+- Added the official Testnet gateway catalog and matched model names by registered hash and precision. The parser discards ambiguous labels.
+- The live gateway listed 10 model identities. The mailbox returned 100 offers in a sampled page, with no verified venue in that sample. A signed offer alone cannot authorize a payment.
+- Paid inference remains gated on a suitable signed offer, a verified live miner endpoint and an enforceable fee and escrow boundary.

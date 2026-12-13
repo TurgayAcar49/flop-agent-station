@@ -15,14 +15,47 @@ const host = '127.0.0.1:' + port;
 let walletRead;
 let walletSnapshot;
 let walletUpdated = 0;
+let spendRead;
 let offerReadInProgress = false;
+const claimEnabled = () => process.env.FLOP_STOP !== 'true' && !process.env.CI &&
+  process.env.FLOP_ENABLE_SUBWALLET_CLAIM === 'true';
+let claimHandler;
+
+async function handleClaimRequest(req, res) {
+  if (req.method !== 'POST' || req.headers.origin !== 'http://' + host ||
+      req.headers['sec-fetch-site'] !== 'same-origin' || req.headers['content-type'] !== 'application/json') {
+    return res.writeHead(403).end();
+  }
+  if (!claimEnabled()) return res.writeHead(403).end();
+  try {
+    const chunks = [];
+    let length = 0;
+    for await (const chunk of req) {
+      length += chunk.length;
+      if (length > 1024) return res.writeHead(413).end();
+      chunks.push(chunk);
+    }
+    const payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    const { createSubWalletClaims } = await import('../src/subwallet-claim.mjs');
+    claimHandler ??= createSubWalletClaims({ address: process.env.FLOP_WALLET_ADDRESS, enabled: claimEnabled });
+    const action = req.url === '/subwallet/prepare' ? 'prepare' : 'submit';
+    const result = await claimHandler(action, payload);
+    console.log(JSON.stringify({ event: 'subwallet-claim', action, status: result.status, at: new Date().toISOString() }));
+    return res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff' }).end(JSON.stringify(result));
+  } catch {
+    console.log(JSON.stringify({ event: 'subwallet-claim', status: 'claim-service-unavailable', at: new Date().toISOString() }));
+    return res.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+      .end(JSON.stringify({ status: 'claim-service-unavailable' }));
+  }
+}
 
 async function localWalletPayload() {
   const address = process.env.FLOP_WALLET_ADDRESS;
   if (!address || process.env.FLOP_STOP === 'true') return '{}';
   if (Date.now() - walletUpdated >= 60_000) {
     walletRead ??= readBalance(address)
-      .then(balance => ({ free: balance.free, checkedAt: new Date().toISOString() }))
+      .then(balance => ({ free: balance.free, reserved: balance.reserved, checkedAt: new Date().toISOString() }))
       .catch(() => ({ status: 'unavailable' }))
       .then(balance => {
         walletSnapshot = balance;
@@ -31,8 +64,17 @@ async function localWalletPayload() {
       .finally(() => { walletRead = undefined; });
     await walletRead;
   }
-  const localClaim = await readClaimSummary(address).catch(() => ({ status: 'record-unavailable' }));
-  return JSON.stringify({ localWallet: walletSnapshot, localClaim, walletExtension: 'subwallet' });
+  spendRead ??= import('../src/indexed-spend.mjs')
+    .then(({ readIndexedSpend }) => readIndexedSpend(address))
+    .catch(() => ({ status: 'unavailable' }))
+    .then(result => {
+      setTimeout(() => { spendRead = undefined; }, 60000).unref();
+      return result;
+    });
+  const [localClaim, indexedSpend] = await Promise.all([
+    readClaimSummary(address).catch(() => ({ status: 'record-unavailable' })), spendRead
+  ]);
+  return JSON.stringify({ localWallet: walletSnapshot, localClaim, indexedSpend, walletExtension: 'subwallet', subWalletClaim: claimEnabled() });
 }
 
 async function checkOffer(query) {
@@ -41,12 +83,21 @@ async function checkOffer(query) {
   offerReadInProgress = true;
   try {
     const { inspectOffers } = await import('../src/offer-verification.mjs');
+    if (query.has('fees')) {
+      const address = process.env.FLOP_WALLET_ADDRESS;
+      const { planInference } = await import('../src/inference-plan.mjs');
+      const balance = address ? await readBalance(address).catch(() => undefined) : undefined;
+      return await planInference({
+        miner: query.get('miner'), modelHash: query.get('model'), precision: query.get('precision'),
+        budget: query.get('max'), feeReserve: query.get('fees'), free: balance?.free
+      }, inspectOffers);
+    }
     return await inspectOffers({
       miner: query.get('miner'), modelHash: query.get('model'),
       precision: query.get('precision'), maxFlop: query.get('max')
     });
   } catch (error) {
-    return { status: error.message === 'invalid-input' ? 'invalid-input' : 'offer-verification-unavailable' };
+    return { status: ['invalid-input', 'invalid-budget'].includes(error.message) ? error.message : 'offer-verification-unavailable' };
   } finally {
     offerReadInProgress = false;
   }
@@ -64,6 +115,9 @@ createServer(async (req, res) => {
   );
   if (req.headers.host !== host || externalLocalRequest) {
     return res.writeHead(403).end();
+  }
+  if (req.url === '/subwallet/prepare' || req.url === '/subwallet/submit') {
+    return handleClaimRequest(req, res);
   }
   if (!route || req.method !== 'GET') return res.writeHead(404).end();
   try {

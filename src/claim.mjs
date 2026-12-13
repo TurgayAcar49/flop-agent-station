@@ -22,6 +22,7 @@ async function claim() {
   try {
     const path = '.state/claim-' + address + '.json';
     const previous = await readClaim(address);
+    if (previous?.source === 'subwallet') return 'existing-subwallet-claim';
     if (previous?.status === 'faucet-reported-finalized') return previous.status;
     if (previous && Date.parse(previous.retryAt) > Date.now()) return 'waiting';
     const limits = await check();

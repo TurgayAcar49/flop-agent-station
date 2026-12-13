@@ -55,5 +55,14 @@ export async function readClaimSummary(address) {
   } catch (error) {
     if (error.code !== 'ENOENT') return { status: 'record-unavailable' };
   }
+  const refusalStatuses = ['refused', 'rate-limited', 'sdk-refused-before-post', 'outcome-unknown'];
+  if (refusalStatuses.includes(claim.status)) {
+    return { status: claim.status,
+      reason: typeof claim.reason === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(claim.reason) ? claim.reason : undefined,
+      httpStatus: Number.isInteger(claim.httpStatus) && claim.httpStatus >= 100 && claim.httpStatus <= 599
+        ? claim.httpStatus : undefined,
+      retryAt: claim.retryAt
+    };
+  }
   return { status: 'awaiting-transfer-verification' };
 }

@@ -239,3 +239,90 @@ test('signed miner offer verification enforces exact escrow ceiling and expiry',
   body.offers = [];
   assert.equal((await inspectOffers(input, read)).status, 'no-matching-offers');
 });
+
+test('faucet signature gate accepts direct and wrapped messages only for the configured wallet', async () => {
+  const { verifyClaimSignature } = await import('../src/subwallet-claim.mjs');
+  const { cryptoWaitReady, ed25519PairFromSeed, ed25519Sign, encodeAddress } = await import('@polkadot/util-crypto');
+  await cryptoWaitReady();
+  const pair = ed25519PairFromSeed(new Uint8Array(32).fill(7));
+  const address = encodeAddress(pair.publicKey);
+  const message = Buffer.from('fixture faucet message');
+  const toHex = bytes => '0x' + Buffer.from(bytes).toString('hex');
+  const raw = ed25519Sign(message, pair);
+  const wrapped = ed25519Sign(Buffer.from('<Bytes>fixture faucet message</Bytes>'), pair);
+  assert.equal(await verifyClaimSignature(message, address, toHex(raw)), true);
+  assert.equal(await verifyClaimSignature(message, address, '0x00' + toHex(raw).slice(2)), true);
+  assert.equal(await verifyClaimSignature(message, address, toHex(wrapped)), true);
+  assert.equal(await verifyClaimSignature(Buffer.from('other message'), address, toHex(wrapped)), false);
+  assert.equal(await verifyClaimSignature(message, wallet, toHex(raw)), false);
+});
+
+test('browser asks the configured extension account to sign and never submits after refusal', async () => {
+  const { requestSubWalletClaim } = await import('../web/app.mjs');
+  const calls = [];
+  const request = async (action, payload) => {
+    calls.push({ action, payload });
+    if (action === 'prepare') return { status: 'ready', id: 'id', data: '0xab', address: wallet };
+    return { status: 'transaction-reported' };
+  };
+  const signer = { signRaw: async input => {
+    assert.deepEqual(input, { address: wallet, data: '0xab', type: 'bytes' });
+    throw new Error('cancelled');
+  } };
+  const providers = { 'subwallet-js': { enable: async () => ({
+    signer, accounts: { get: async () => [{ address: wallet }] }
+  }) } };
+  assert.equal(await requestSubWalletClaim(providers, request), 'signature-cancelled');
+  assert.deepEqual(calls.map(call => call.action), ['prepare']);
+  signer.signRaw = async () => ({ signature: '0xabc' });
+  assert.equal(await requestSubWalletClaim(providers, request), 'transaction-reported');
+  assert.deepEqual(calls.at(-1), { action: 'submit', payload: { id: 'id', signature: '0xabc' } });
+});
+
+test('SubWallet challenge is single use and incompatible signatures never submit', async () => {
+  const { createSubWalletClaims } = await import('../src/subwallet-claim.mjs');
+  const handle = createSubWalletClaims({ address: wallet, enabled: () => true,
+    verifyNetwork: async () => {}, availability: async () => ({ status: 'open' }),
+    previousClaim: async () => undefined, send: assert.fail, now: () => 500 });
+  const challenge = await handle('prepare', {});
+  assert.equal(challenge.status, 'ready');
+  assert.match(Buffer.from(challenge.data.slice(2), 'hex').toString(), /^flop-faucet-agent\/v1\|/);
+  assert.equal((await handle('submit', { id: challenge.id, signature: '0xac' })).status, 'signature-incompatible');
+  assert.equal((await handle('submit', { id: challenge.id, signature: '0xac' })).status, 'challenge-expired');
+});
+
+test('official explorer empty wallet history is scoped, while global rows are rejected', async () => {
+  const { readIndexedSpend } = await import('../src/indexed-spend.mjs');
+  const request = async url => {
+    assert.equal(url.origin, 'https://testnet.flopscan.io');
+    assert.equal(url.searchParams.get('agent'), wallet);
+    return Response.json({ data: [], pagination: { total: 0 } });
+  };
+  assert.equal((await readIndexedSpend(wallet, request)).directChannels, 0);
+  await assert.rejects(readIndexedSpend(wallet, async () =>
+    Response.json({ data: [{ agent: 'unrelated' }], pagination: { total: 1 } })), /unscoped/);
+});
+
+test('inference preview reserves fees with exact integer arithmetic and cannot exceed the balance', async () => {
+  const { planInference } = await import('../src/inference-plan.mjs');
+  const input = { budget: '1.000000000000000001', feeReserve: '0.5', free: '1000000000000000001' };
+  const inspect = async options => {
+    assert.equal(options.maxFlop, '0.500000000000000001');
+    return { status: 'signed-offers-verified', offers: [{}] };
+  };
+  const plan = await planInference(input, inspect);
+  assert.equal(plan.escrowLimitRaw, '500000000000000001');
+  assert.equal(plan.feeReserveVerified, false);
+  assert.equal((await planInference({ ...input, free: '1000000000000000000' }, assert.fail)).status,
+    'balance-below-budget');
+  await assert.rejects(planInference({ ...input, feeReserve: '0' }, assert.fail), /invalid-budget/);
+});
+
+test('gateway model catalog requires exact identities and drops ambiguous names', async () => {
+  const { parseModelCatalog } = await import('../src/model-catalog.mjs');
+  const identity = { model_hash: tx, precision: 2 };
+  const valid = { id: 'qwen/qwen3', 'x-flop': identity };
+  assert.deepEqual(parseModelCatalog({ data: [valid, valid, { id: 'missing' }] }),
+    [{ id: valid.id, modelHash: tx, precision: 2 }]);
+  assert.deepEqual(parseModelCatalog({ data: [valid, { ...valid, id: 'other/model' }] }), []);
+});

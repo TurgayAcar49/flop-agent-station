@@ -10,7 +10,8 @@
 - [ ] Verify a signed claim with an authorized dedicated wallet and link its proof to the claim record.
 - [x] Check signed miner offers against finalized Testnet state and an exact escrow ceiling.
 - [x] Support local SubWallet account sharing and attach transfer evidence to local claim records.
-- [ ] Validate SubWallet signing compatibility with the faucet's exact raw signature format.
+- [x] Implement the local SubWallet sign-and-submit flow and exact-byte signature verification.
+- [ ] Validate live SubWallet signing compatibility through the user's extension approval.
 - [ ] Implement verified miner readiness, capped paid inference and payment settlement.
 - [x] Display the local balance and most recent verified transfer on Voucher Tracker.
 - [ ] Integrate an authoritative voucher balance and complete wallet and settlement history.
