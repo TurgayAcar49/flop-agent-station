@@ -8,6 +8,9 @@ import { evaluateAutoStarter } from './auto-starter.mjs';
 
 const automatic = process.argv.includes('--automatic');
 const submitting = process.argv.includes('--submit') && !process.argv.includes('--dry-run');
+const privateRunner = process.argv.includes('--private-runner') &&
+  process.env.FLOP_PRIVATE_STARTER_JOB === 'true' && process.env.GITHUB_ACTIONS === 'true' &&
+  process.env.RUNNER_ENVIRONMENT === 'self-hosted';
 
 async function claim() {
   if (process.argv.includes('--status')) {
@@ -19,11 +22,14 @@ async function claim() {
   }
   if (automatic && process.env.FLOP_ENABLE_AUTO_STARTER !== 'true') return 'disabled';
   if (process.env.FLOP_STOP !== 'false' || process.env.FLOP_ENABLE_LOCAL_CLAIM !== 'true' ||
-      !submitting || process.env.CI) {
+      !submitting || (process.env.CI && !privateRunner)) {
     return 'disabled';
   }
   const { FLOP_WALLET_ADDRESS: address, FLOP_KEYSTORE: key, FLOP_KEY_PASSWORD: password } = process.env;
   if (!address || !addressPattern.test(address) || !key || !password) return 'configuration-required';
+  if (automatic && process.argv.includes('--cycle') && (await readClaim(address))?.receipt) {
+    return reconcileQueuedClaim(address);
+  }
   await mkdir('.state', { recursive: true });
   try {
     await mkdir('.state/claim.lock');

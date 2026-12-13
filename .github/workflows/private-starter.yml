@@ -1,0 +1,30 @@
+name: Private Testnet starter
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '43 */2 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: flop-private-starter
+  cancel-in-progress: false
+jobs:
+  starter:
+    if: >-
+      github.event.repository.private == true &&
+      github.ref_name == github.event.repository.default_branch &&
+      vars.FLOP_PRIVATE_STARTER_ENABLED == 'true' &&
+      vars.FLOP_STOP == 'false'
+    runs-on: [self-hosted, linux, flop-testnet]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+      - run: node scripts/private-starter-runner.mjs
+        env:
+          FLOP_PRIVATE_STARTER_JOB: 'true'

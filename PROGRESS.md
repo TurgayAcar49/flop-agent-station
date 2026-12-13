@@ -108,3 +108,9 @@
 - The opt-in local starter decrypts only a configured encrypted Ed25519 or Sr25519 keystore, checks that it belongs to the configured wallet and signs only the exact D10 message. It locks the key before any POST.
 - The same queue transport and retry-aware receipt reconciliation now cover local automatic and SubWallet claims. Automatic execution stops for any existing local claim record.
 - Test fixtures verify encryption, wallet binding and rejection of a wrong password. No live claim is authorized for the existing wallet.
+
+## Private scheduled starter runner
+
+- Added an opt-in, private-repository-only GitHub Actions workflow for an always-on Linux runner. Its owner-only state directory stays outside checkout, so queued receipts survive jobs without repository secrets or Actions caches.
+- The public repository cannot enqueue a signing runner. The default scheduled monitor remains read-only.
+- Actual signing still requires an authorized dedicated Testnet wallet and a registered private runner. Neither was provisioned.

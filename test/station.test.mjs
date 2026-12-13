@@ -439,3 +439,56 @@ test('automatic starter encrypted keystore authenticates only its configured acc
   await assert.rejects(withKeystoreSigner(pair.toJson(), pair.address, password, assert.fail), /encrypted-keystore-required/);
   await assert.rejects(withKeystoreSigner(json, pair.address, 'wrong', assert.fail));
 });
+
+test('private starter workflow is limited to opt-in private default branches and a dedicated runner', async () => {
+  const { inside } = await import('../scripts/private-starter-runner.mjs');
+  const { resolve } = await import('node:path');
+  assert.ok(inside(resolve('automation', 'state'), resolve('automation')));
+  assert.equal(inside(resolve('automation-other'), resolve('automation')), false);
+  const workflow = await readFile('.github/workflows/private-starter.yml', 'utf8');
+  assert.match(workflow, /github\.event\.repository\.private == true/);
+  assert.match(workflow, /github\.ref_name == github\.event\.repository\.default_branch/);
+  assert.match(workflow, /vars\.FLOP_PRIVATE_STARTER_ENABLED == 'true'/);
+  assert.match(workflow, /vars\.FLOP_STOP == 'false'/);
+  assert.match(workflow, /runs-on: \[self-hosted, linux, flop-testnet\]/);
+  assert.doesNotMatch(workflow, /pull_request|upload-artifact|actions\/cache|secrets\./);
+});
+
+test('private runner rejects public jobs and honors the persistent emergency stop', {
+  skip: process.platform !== 'linux'
+}, async () => {
+  const { mkdtemp, mkdir, rmdir, unlink, writeFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { spawnSync } = await import('node:child_process');
+  const fixture = await mkdtemp(join(tmpdir(), 'flop-private-runner-'));
+  const workspace = join(fixture, 'workspace');
+  const state = join(fixture, 'private-state');
+  const event = join(fixture, 'event.json');
+  const settings = join(state, '.env');
+  const script = fileURLToPath(new URL('../scripts/private-starter-runner.mjs', import.meta.url));
+  try {
+    await mkdir(workspace);
+    await mkdir(state, { mode: 0o700 });
+    await writeFile(settings, 'FLOP_STOP=true\nFLOP_ENABLE_AUTO_STARTER=true\nFLOP_ENABLE_LOCAL_CLAIM=true\n', { mode: 0o600 });
+    const env = { GITHUB_ACTIONS: 'true', CI: 'true', RUNNER_ENVIRONMENT: 'self-hosted',
+      FLOP_PRIVATE_STARTER_JOB: 'true', FLOP_AUTOMATION_DIR: state, GITHUB_WORKSPACE: workspace,
+      GITHUB_EVENT_PATH: event, GITHUB_REF_NAME: 'main', GITHUB_EVENT_NAME: 'schedule' };
+    const run = () => spawnSync(process.execPath, [script], { env, encoding: 'utf8' });
+    await writeFile(event, JSON.stringify({ repository: { private: false, default_branch: 'main' } }));
+    const publicRun = run();
+    assert.equal(publicRun.status, 1, publicRun.stderr);
+    assert.equal(JSON.parse(publicRun.stdout).status, 'runner-blocked');
+    await writeFile(event, JSON.stringify({ repository: { private: true, default_branch: 'main' } }));
+    const privateRun = run();
+    assert.equal(privateRun.status, 0, privateRun.stderr);
+    assert.equal(JSON.parse(privateRun.stdout).status, 'disabled');
+  } finally {
+    await unlink(settings).catch(() => {});
+    await unlink(event).catch(() => {});
+    await rmdir(state).catch(() => {});
+    await rmdir(workspace).catch(() => {});
+    await rmdir(fixture);
+  }
+});
