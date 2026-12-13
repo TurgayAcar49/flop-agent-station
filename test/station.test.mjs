@@ -492,3 +492,72 @@ test('private runner rejects public jobs and honors the persistent emergency sto
     await rmdir(fixture);
   }
 });
+
+test('automatic starter persists one claim across processes and only reads status on the next cycle', async () => {
+  const { Keyring } = await import('@polkadot/keyring');
+  const { cryptoWaitReady } = await import('@polkadot/util-crypto');
+  const { mkdtemp, readFile, rmdir, unlink, writeFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { spawnSync } = await import('node:child_process');
+  await cryptoWaitReady();
+  const pair = new Keyring({ type: 'ed25519', ss58Format: 42 }).addFromSeed(new Uint8Array(32).fill(8));
+  const dir = await mkdtemp(join(tmpdir(), 'flop-auto-cycle-'));
+  const password = 'test-only keystore password';
+  const key = join(dir, 'test-key.json');
+  const claimPath = join(dir, '.state', 'claim-' + pair.address + '.json');
+  const receipt = '0x' + '1'.repeat(32);
+  const stamp = new Date(now).toISOString();
+  const starterModule = new URL('../src/run-auto-starter.mjs', import.meta.url).href;
+  const recordModule = new URL('../src/claim-record.mjs', import.meta.url).href;
+  const run = statements => {
+    const code = [
+      "import assert from 'node:assert/strict';",
+      'const { runAutomaticStarter } = await import(' + JSON.stringify(starterModule) + ');',
+      'const { readClaim, reconcileQueuedClaim } = await import(' + JSON.stringify(recordModule) + ');',
+      'const input = ' + JSON.stringify({ address: pair.address, key, password, cycle: true }) + ';',
+      'const receipt = ' + JSON.stringify(receipt) + ';',
+      ...statements
+    ].join('\n');
+    const result = spawnSync(process.execPath, ['--input-type=module', '--eval', code],
+      { cwd: dir, encoding: 'utf8', timeout: 20000 });
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stdout, new RegExp(receipt));
+  };
+  try {
+    await writeFile(key, JSON.stringify(pair.toJson(password)));
+    run([
+      'const result = await runAutomaticStarter(input, { now: () => ' + now + ',',
+      "  evaluate: async () => 'starter-candidate',",
+      '  submit: async ({ nonce, sign }) => {',
+      "    const recorded = await readClaim(input.address); assert.equal(recorded.status, 'outcome-unknown');",
+      '    assert.equal(recorded.nonce, nonce);',
+      "    assert.throws(() => sign(Buffer.from('wrong message')), /claim message changed/);",
+      "    return { status: 'queued', receipt, retryAt: " + JSON.stringify(stamp) + ' };',
+      '  }',
+      '});',
+      "assert.equal(result.status, 'queued'); assert.equal(result.receipt, undefined);"
+    ]);
+    assert.equal(JSON.parse(await readFile(claimPath, 'utf8')).receipt, receipt);
+    run([
+      'const result = await runAutomaticStarter(input, { evaluate: assert.fail, submit: assert.fail,',
+      '  reconcile: address => reconcileQueuedClaim(address, { now: () => ' + now + ',',
+      '    poll: async bearer => { assert.equal(bearer, receipt);',
+      "      return { status: 'faucet-reported-finalized', txHash: " + JSON.stringify(tx) +
+        ', retryAt: ' + JSON.stringify(stamp) + ' };',
+      '    }',
+      '  })',
+      '});',
+      "assert.equal(result.status, 'faucet-reported-finalized'); assert.equal(result.receipt, undefined);"
+    ]);
+    const finalized = JSON.parse(await readFile(claimPath, 'utf8'));
+    assert.equal(finalized.nonce, String(now));
+    assert.equal(finalized.txHash, tx);
+    assert.equal(finalized.receipt, undefined);
+  } finally {
+    await unlink(key).catch(() => {});
+    await unlink(claimPath).catch(() => {});
+    await rmdir(join(dir, '.state')).catch(() => {});
+    await rmdir(dir);
+  }
+});

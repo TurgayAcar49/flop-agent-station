@@ -1,4 +1,4 @@
-import { mkdir, readFile, stat, writeFile, rename, rmdir } from 'node:fs/promises';
+import { mkdir, writeFile, rename, rmdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { check } from './faucet.mjs';
 import { addressPattern, runCli, validateNetwork } from './network.mjs';
@@ -27,8 +27,9 @@ async function claim() {
   }
   const { FLOP_WALLET_ADDRESS: address, FLOP_KEYSTORE: key, FLOP_KEY_PASSWORD: password } = process.env;
   if (!address || !addressPattern.test(address) || !key || !password) return 'configuration-required';
-  if (automatic && process.argv.includes('--cycle') && (await readClaim(address))?.receipt) {
-    return reconcileQueuedClaim(address);
+  if (automatic) {
+    const { runAutomaticStarter } = await import('./run-auto-starter.mjs');
+    return runAutomaticStarter({ address, key, password, cycle: process.argv.includes('--cycle') });
   }
   await mkdir('.state', { recursive: true });
   try {
@@ -40,18 +41,12 @@ async function claim() {
   try {
     const path = '.state/claim-' + address + '.json';
     const previous = await readClaim(address);
-    if (automatic) {
-      const readiness = await evaluateAutoStarter(address, { previousClaim: async () => previous });
-      if (readiness !== 'starter-candidate') return readiness;
-    }
     if (['subwallet', 'auto-starter'].includes(previous?.source)) return 'existing-receipt-claim';
     if (previous?.status === 'faucet-reported-finalized') return previous.status;
     if (previous && Date.parse(previous.retryAt) > Date.now()) return 'waiting';
-    if (!automatic) {
-      const limits = await check();
-      if (limits.status !== 'open') return limits.status;
-      await validateNetwork();
-    }
+    const limits = await check();
+    if (limits.status !== 'open') return limits.status;
+    await validateNetwork();
     const nonce = previous?.nonce ?? String(Date.now());
     const save = async record => {
       await writeFile(path + '.tmp', JSON.stringify(record) + '\n', { mode: 0o600 });
@@ -59,29 +54,6 @@ async function claim() {
     };
     const rawRecord = { address, nonce, status: 'outcome-unknown',
       retryAt: new Date(Date.now() + 120000).toISOString() };
-    if (automatic) {
-      const keyPath = resolve(key);
-      const info = await stat(keyPath);
-      if (!info.isFile() || info.size > 65536) return 'invalid-keystore';
-      const json = JSON.parse(await readFile(keyPath, 'utf8'));
-      const { withKeystoreSigner } = await import('./keystore-signer.mjs');
-      const { submitQueuedClaim } = await import('./claim-queue.mjs');
-      const { d10AgentClaimMessage } = await import('@flop-labs/sdk');
-      const message = Buffer.from(d10AgentClaimMessage(address, nonce));
-      const signature = await withKeystoreSigner(json, address, password, sign => sign(message));
-      const source = 'auto-starter';
-      await save({ ...rawRecord, source });
-      const result = await submitQueuedClaim({
-        address, nonce,
-        sign(expected) {
-          if (!Buffer.from(expected).equals(message)) throw new Error('claim message changed');
-          return signature;
-        }
-      });
-      await save({ ...result, address, nonce, source });
-      const { status, retryAt, reason, httpStatus, txHash } = result;
-      return { status, retryAt, reason, httpStatus, txHash };
-    }
     await save(rawRecord);
     const result = await runCli(['--keystore', resolve(key), '--password-env', 'FLOP_KEY_PASSWORD',
       'faucet', 'request', address, '--endpoint', 'https://faucet.flop.network', '--nonce', nonce], password);
